@@ -61,7 +61,8 @@ import {
   FilterOutlined,
   InfoCircleOutlined,
 } from '@ant-design/icons';
-import { useAPIClient, attachmentFileTypes } from '@nocobase/client';
+
+import { useAPIClient } from '@nocobase/client-v2';
 
 interface ScanProgressInfo {
   taskId: string;
@@ -451,7 +452,6 @@ export const AttachmentCleanerPage: React.FC = () => {
       });
       message.success('已放入回收站');
       setSelectedRowKeys([]);
-      // 服务端已同步快照条目状态，重取当前页保证列表与统计一致
       await fetchSnapshotPageRef.current();
       fetchAuditLogs();
     } catch (e: any) {
@@ -512,7 +512,6 @@ export const AttachmentCleanerPage: React.FC = () => {
       onOk: async () => {
         setDedupLoading(true);
         try {
-          // 后台异步执行：立即返回，轮询进度直到完成/失败
           await api.request({
             url: 'attachmentCleaners:deduplicate',
             method: 'post',
@@ -548,7 +547,6 @@ export const AttachmentCleanerPage: React.FC = () => {
                 message.error(progress.error || '去重失败');
               }
             } catch (err) {
-              // 容忍单次轮询网络抖动
             }
           }, 1200);
         } catch (e: any) {
@@ -602,7 +600,6 @@ export const AttachmentCleanerPage: React.FC = () => {
     });
   };
 
-  // 打开文件替换弹窗
   const openReplaceModal = (record: any) => {
     setCurrentReplaceRecord(record);
     setReplaceMode('upload');
@@ -614,7 +611,6 @@ export const AttachmentCleanerPage: React.FC = () => {
     fetchReplaceTargets('');
   };
 
-  // 执行文件替换（优先通过系统标准 attachments:create 接口上传，然后原地覆盖或迁移）
   const handleExecuteReplace = async () => {
     if (!currentReplaceRecord) return;
     setReplaceSubmitting(true);
@@ -631,7 +627,6 @@ export const AttachmentCleanerPage: React.FC = () => {
 
         let createdAtt: any = null;
 
-        // 1. 优先使用系统标准 attachments:create / FormData 接口上传
         try {
           const formData = new FormData();
           formData.append('file', replaceUploadFile);
@@ -645,13 +640,11 @@ export const AttachmentCleanerPage: React.FC = () => {
           });
           createdAtt = unwrapBody(uploadRes);
         } catch (uploadErr) {
-          // 容错降级：若直接调用 attachments:create 报错，回退到 Base64 方式直接上传覆盖
         }
 
         let payload: any = null;
 
         if (createdAtt && createdAtt.id) {
-          // 2. 通过系统生成的新附件记录，将物理文件与属性原地合并覆盖到当前附件上
           const res = await api.request({
             url: 'attachmentCleaners:replaceWithAttachment',
             method: 'post',
@@ -663,7 +656,6 @@ export const AttachmentCleanerPage: React.FC = () => {
           });
           payload = unwrapBody(res);
         } else {
-          // 3. 降级 Base64 方式
           const reader = new FileReader();
           const base64Promise = new Promise<string>((resolve, reject) => {
             reader.onload = () => resolve(reader.result as string);
@@ -687,8 +679,6 @@ export const AttachmentCleanerPage: React.FC = () => {
         }
 
         message.success({ content: '文件覆盖替换成功！全部列表与业务引用已即时更新。', key: 'replaceUpload' });
-
-        // 服务端已完成原地覆盖并更新快照条目，重取当前页保持数据一致
         await fetchSnapshotPageRef.current();
       } else {
         if (!replaceTargetId) {
@@ -714,7 +704,6 @@ export const AttachmentCleanerPage: React.FC = () => {
           }`,
         );
 
-        // 服务端已完成回收与快照同步，重取当前页
         await fetchSnapshotPageRef.current();
       }
 
@@ -748,7 +737,6 @@ export const AttachmentCleanerPage: React.FC = () => {
     setPreviewOpen(true);
   };
 
-  // 数据由服务端按当前 Tab 过滤并分页返回（见 fetchSnapshotPage），前端不再全量持有条目
   const items = data.items ?? [];
 
   const columns = [
@@ -835,7 +823,6 @@ export const AttachmentCleanerPage: React.FC = () => {
             预览
           </Button>
 
-          {/* 核心文件替换按钮 */}
           <Button
             size="small"
             icon={<SwapOutlined />}
@@ -1052,7 +1039,6 @@ export const AttachmentCleanerPage: React.FC = () => {
     },
   ];
 
-  // 审计日志多维筛选
   const filteredAuditLogs = auditLogs.filter((log) => {
     if (auditFilterAction !== 'all' && log.action !== auditFilterAction) {
       return false;
@@ -1071,7 +1057,6 @@ export const AttachmentCleanerPage: React.FC = () => {
 
   const isScanning = scanProgress.status === 'running';
 
-  // 快照表格：数据源为服务端按当前 Tab 过滤后的分页数据
   const renderSnapshotTable = (toolbar: React.ReactNode) => (
     <div>
       <div
@@ -1247,24 +1232,8 @@ export const AttachmentCleanerPage: React.FC = () => {
     },
   ];
 
-  // 解析当前文件是否能匹配到系统级预览器（例如 KKFilePreviewer 或已注册的预览组件）
-  const getSystemPreviewer = (file: any) => {
-    if (!file) return null;
-    const aft = attachmentFileTypes as any;
-    if (aft) {
-      if (typeof aft.get === 'function') {
-        const matched = aft.get(file);
-        if (matched?.Previewer) return matched.Previewer;
-      }
-      const list = aft.types || aft.items || aft.rules || (Array.isArray(aft) ? aft : []);
-      if (Array.isArray(list)) {
-        for (const item of list) {
-          if (typeof item.match === 'function' && item.match(file)) {
-            if (item.Previewer) return item.Previewer;
-          }
-        }
-      }
-    }
+  // v2 客户端不依赖 v1 的 attachmentFileTypes，直接走组件内置预览
+  const getSystemPreviewer = (_file: any) => {
     return null;
   };
 
@@ -1272,7 +1241,6 @@ export const AttachmentCleanerPage: React.FC = () => {
 
   return (
     <div style={{ padding: 24, background: token.colorBgLayout, minHeight: '100%' }}>
-      {/* 顶部统计卡片 */}
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col span={6}>
           <Card>
@@ -1306,7 +1274,6 @@ export const AttachmentCleanerPage: React.FC = () => {
         </Col>
       </Row>
 
-      {/* 扫描断点恢复警示条 */}
       {!isScanning && checkpoint && (
         <Alert
           style={{ marginBottom: 16 }}
@@ -1338,7 +1305,6 @@ export const AttachmentCleanerPage: React.FC = () => {
         />
       )}
 
-      {/* 后台异步扫描状态卡片（完全非阻塞，支持最小化折叠） */}
       {(isScanning || scanProgress.status === 'paused') && (
         <Card
           size="small"
@@ -1472,7 +1438,6 @@ export const AttachmentCleanerPage: React.FC = () => {
         />
       </Card>
 
-      {/* 文件替换弹窗 */}
       <Modal
         title={
           <Space>
@@ -1695,7 +1660,6 @@ export const AttachmentCleanerPage: React.FC = () => {
         </Form>
       </Modal>
 
-      {/* 优先调用系统级专业文件预览服务（如 KKFilePreviewer 等），支持 Excel/Word/PPT/PDF/图片/代码多引擎全格式预览 */}
       {previewOpen && previewFile && (
         SystemPreviewer ? (
           <SystemPreviewer
@@ -1809,7 +1773,6 @@ export const AttachmentCleanerPage: React.FC = () => {
         )
       )}
 
-      {/* 审计日志详情抽屉 */}
       <Drawer
         title={
           <Space>
