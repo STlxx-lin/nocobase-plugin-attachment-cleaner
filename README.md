@@ -1,4 +1,4 @@
-# NocoBase 插件：附件智能清理与生命周期管理 (Plugin Attachment Cleaner)
+# NocoBase 插件：附件智能清理与生命周期管理V1 (Plugin Attachment Cleaner)
 
 <p align="left">
   <b>简体中文</b> | <a href="./README_EN.md">English</a>
