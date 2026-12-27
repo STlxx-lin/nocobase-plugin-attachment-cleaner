@@ -6,6 +6,7 @@ on:
       - main
     tags:
       - 'v*'
+  workflow_dispatch:
 
 jobs:
   build-and-release:
@@ -127,7 +128,7 @@ jobs:
           touch .env.test.example
 
       - name: Install Dependencies
-        run: yarn install
+        run: yarn install --frozen-lockfile
 
       - name: Get Plugin Version
         id: plugin_version
@@ -143,7 +144,6 @@ jobs:
           
           cd packages/plugins/@nocobase/plugin-attachment-cleaner
           
-          # 打印调试信息并检测 dist 是否存在
           echo "=== Build File List ==="
           ls -la
           if [ ! -d "dist" ]; then
@@ -154,7 +154,6 @@ jobs:
             ls -la dist
           fi
           
-          # 打包发布产物 tgz 与 zip（排除源码与临时文件）
           tar -czvf "/tmp/release-artifacts/plugin-attachment-cleaner-v${RELEASE_VERSION}.tgz" \
             --exclude="node_modules" \
             --exclude=".git" \
